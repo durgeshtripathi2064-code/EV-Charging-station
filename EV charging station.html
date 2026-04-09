@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ChargeBnB — Community EV Charging</title>
+  <!-- Leaflet map -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <style>
+    :root{
+      --bg:#0b1020;          /* deep blue-grey */
+      --panel:#111729;       /* card background */
+      --muted:#6b7280;       /* muted text */
+      --text:#e5e7eb;        /* main text */
+      --brand:#60a5fa;       /* sky blue */
+      --accent:#34d399;      /* green */
+      --danger:#ef4444;      /* red */
+      --border:#1f2a44;      /* subtle border */
+      --shadow:0 10px 30px rgba(0,0,0,.35);
+      --radius:18px;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+      background: radial-gradient(1200px 600px at 70% -10%, #1a2241, #0b1020 40%) no-repeat;
+      color:var(--text);
+    }
+    header{
+      position:sticky; top:0; z-index:10;
+      backdrop-filter: blur(10px);
+      background: color-mix(in oklab, #0b1020 80%, transparent);
+      border-bottom:1px solid var(--border);
+    }
+    .nav{
+      display:flex; align-items:center; gap:16px; padding:14px 18px; max-width:1300px; margin:auto;
+    }
+    .logo{
+      display:flex; align-items:center; gap:10px; font-weight:800; letter-spacing:.3px;
+    }
+    .logo .mark{display:grid; place-items:center; width:34px; height:34px; border-radius:12px; background:linear-gradient(135deg, var(--brand), #8b5cf6); box-shadow: var(--shadow)}
+    .badge{font-size:12px; color:#d1d5db; border:1px solid var(--border); padding:2px 8px; border-radius:999px}
+
+    .app{
+      display:grid; grid-template-columns: 380px 1fr; gap:16px; max-width:1300px; margin:20px auto; padding:0 18px;
+    }
+    @media (max-width: 980px){
+      .app{grid-template-columns:1fr;}
+      #map{height:60vh}
+    }
+
+    aside{
+      background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; box-shadow:var(--shadow)
+    }
+    .aside-head{display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid var(--border)}
+    .aside-head h2{margin:0; font-size:18px}
+
+    .filters{display:grid; gap:10px; padding:12px 16px; border-bottom:1px solid var(--border)}
+    .filters .row{display:grid; grid-template-columns: 1fr 1fr; gap:10px}
+    .filters label{font-size:12px; color:var(--muted)}
+    .filters input, .filters select{
+      width:100%; padding:10px 12px; border-radius:12px; border:1px solid var(--border); background:#0f162b; color:var(--text);
+    }
+    .filters button{
+      padding:10px 12px; border:0; background:var(--brand); color:white; border-radius:12px; cursor:pointer; font-weight:600
+    }
+    .filters button.secondary{background:#0f162b; border:1px solid var(--border)}
+
+    .stations{max-height:calc(100vh - 320px); overflow:auto; padding:10px 8px}
+    .card{display:grid; grid-template-columns: 56px 1fr auto; gap:12px; align-items:center; padding:10px; margin:10px; background:#0e1427; border:1px solid var(--border); border-radius:14px}
+    .card:hover{outline:1px solid #1f2a44; cursor:pointer}
+    .avatar{width:56px; height:56px; border-radius:14px; background:linear-gradient(135deg, #1f2937, #0b1020); display:grid; place-items:center; font-size:20px}
+    .tag{font-size:11px; color:#cbd5e1; background:#0f1a33; padding:3px 8px; border-radius:999px; border:1px solid var(--border)}
+    .price{font-weight:800}
+    .muted{color:var(--muted)}
+
+    /* Map */
+    #map{height:calc(100vh - 140px); background:#0b1020; border:1px solid var(--border); border-radius:var(--radius)}
+    .leaflet-container{border-radius:var(--radius)}
+
+    /* Host form (modal) */
+    dialog{border:1px solid var(--border); background:var(--panel); color:var(--text); border-radius:20px; width:min(680px, 92vw); box-shadow:var(--shadow)}
+    dialog::backdrop{background:rgba(3,7,18,.65)}
+    .modal-head{display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid var(--border)}
+    form.host{display:grid; gap:12px; padding:16px}
+    form.host .grid{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+    @media (max-width:640px){ form.host .grid{grid-template-columns:1fr} }
+    form.host input, form.host select, form.host textarea{
+      width:100%; padding:12px; border-radius:12px; border:1px solid var(--border); background:#0f162b; color:var(--text);
+    }
+    .pillset{display:flex; flex-wrap:wrap; gap:8px}
+    .pill{padding:8px 12px; border:1px solid var(--border); border-radius:999px; cursor:pointer; user-select:none}
+    .pill.active{background:var(--brand); color:white; border-color:transparent}
+    .actions{display:flex; justify-content:flex-end; gap:10px; padding:0 16px 16px}
+    .actions button{padding:10px 14px; border:0; border-radius:12px; cursor:pointer; font-weight:700}
+    .actions .cancel{background:#0f162b; border:1px solid var(--border)}
+    .actions .save{background:var(--accent); color:#052e1b}
+
+    /* Tiny helpers */
+    .row-inline{display:flex; align-items:center; gap:10px}
+    .sr-only{position:absolute; left:-10000px}
+    .tooltip{font-size:12px; color:#cbd5e1}
+    .link{color:var(--brand); text-decoration:none}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav">
+      <div class="logo">
+        <div class="mark" aria-hidden>🔌</div>
+        <div>
+          <div>ChargeBnB</div>
+          <div class="tooltip">Find or host home EV charging</div>
+        </div>
+      </div>
+      <span class="badge">HTML • CSS • JS</span>
+      <div style="margin-left:auto" class="row-inline">
+        <button id="btnLocate" class="pill">📍 Locate me</button>
+        <button id="btnOpenHost" class="pill">➕ List your charger</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app">
+    <aside>
+      <div class="aside-head">
+        <h2>Nearby chargers</h2>
+        <small class="muted" id="countLabel">0 found</small>
+      </div>
+      <div class="filters">
+        <div class="row">
+          <div>
+            <label for="radius">Search radius (km)</label>
+            <input id="radius" type="range" min="1" max="50" step="1" value="10"/>
+            <div class="row-inline" style="justify-content:space-between"><small class="muted">1</small><small id="radiusVal">10</small><small class="muted">50</small></div>
+          </div>
+          <div>
+            <label for="connector">Connector</label>
+            <select id="connector">
+              <option value="any">Any</option>
+              <option>Type 2</option>
+              <option>CCS2</option>
+              <option>CHAdeMO</option>
+              <option>3‑pin</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="maxPrice">Max price (₹/kWh)</label>
+            <input id="maxPrice" type="number" min="1" step="1" placeholder="e.g. 25"/>
+          </div>
+          <div>
+            <label for="power">Min power (kW)</label>
+            <input id="power" type="number" min="1" step="1" placeholder="e.g. 7"/>
+          </div>
+        </div>
+        <div class="row">
+          <input id="searchText" placeholder="Search by host or address"/>
+          <button id="btnApply">Apply</button>
+        </div>
+        <div class="row">
+          <button id="btnReset" class="secondary">Reset</button>
+          <div class="tooltip">Tip: Click a card to focus the map.</div>
+        </div>
+      </div>
+      <div id="list" class="stations" aria-live="polite"></div>
+    </aside>
+    <section>
+      <div id="map" role="region" aria-label="Map showing EV chargers"></div>
+    </section>
+  </main>
+
+  <!-- Host form modal -->
+  <dialog id="hostModal">
+    <div class="modal-head">
+      <strong>List your home charger</strong>
+      <button id="closeModal" class="pill">✖</button>
+    </div>
+    <form class="host" id="hostForm">
+      <div class="grid">
+        <div>
+          <label>Listing title</label>
+          <input name="title" required placeholder="Cozy driveway with 7kW Type 2"/>
+        </div>
+        <div>
+          <label>Contact name</label>
+          <input name="host" required placeholder="Your name"/>
+        </div>
+      </div>
+      <div class="grid">
+        <div>
+          <label>Address <small class="muted">(we'll geocode this)</small></label>
+          <input name="address" required placeholder="House no, street, city"/>
+        </div>
+        <div>
+          <label>City</label>
+          <input name="city" required placeholder="e.g. Lucknow"/>
+        </div>
+      </div>
+      <div class="grid">
+        <div>
+          <label>Price (₹/kWh)</label>
+          <input name="price" type="number" min="1" required placeholder="22"/>
+        </div>
+        <div>
+          <label>Power (kW)</label>
+          <input name="power" type="number" min="1" required placeholder="7"/>
+        </div>
+      </div>
+      <div>
+        <label>Connectors</label>
+        <div id="connectorPills" class="pillset" role="group" aria-label="Connector types">
+          <span class="pill" data-val="Type 2">Type 2</span>
+          <span class="pill" data-val="CCS2">CCS2</span>
+          <span class="pill" data-val="CHAdeMO">CHAdeMO</span>
+          <span class="pill" data-val="3‑pin">3‑pin</span>
+        </div>
+        <input type="hidden" name="connectors" id="connectorsInput" required />
+      </div>
+      <div>
+        <label>Notes</label>
+        <textarea name="notes" rows="3" placeholder="Parking instructions, access hours, etc."></textarea>
+      </div>
+      <div class="grid">
+        <div>
+          <label>Place on map (optional)</label>
+          <div class="tooltip">After saving, you can drag the marker to fine‑tune.</div>
+        </div>
+        <div class="row-inline">
+          <input id="lat" name="lat" type="number" step="any" placeholder="lat" style="width:50%"/>
+          <input id="lng" name="lng" type="number" step="any" placeholder="lng" style="width:50%"/>
+        </div>
+      </div>
+    </form>
+    <div class="actions">
+      <button class="cancel" id="cancelHost">Cancel</button>
+      <button class="save" id="saveHost">Save listing</button>
+    </div>
+  </dialog>
+
+  <script>
+    /* ----------------------- Utilities ----------------------- */
+    const $$ = (sel, el=document) => Array.from(el.querySelectorAll(sel));
+    const $ = (sel, el=document) => el.querySelector(sel);
+    const km = (m) => (m/1000).toFixed(2);
+    const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+
+    function haversine(lat1, lon1, lat2, lon2){
+      const toRad = d=>d*Math.PI/180;
+      const R = 6371e3; // m
+      const φ1 = toRad(lat1), φ2 = toRad(lat2);
+      const Δφ = toRad(lat2-lat1); const Δλ = toRad(lon2-lon1);
+      const a = Math.sin(Δφ/2)**2 + Math.cos(φ1)*Math.cos(φ2)*Math.sin(Δλ/2)**2;
+      const c = 2*Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+      return R*c; // meters
+    }
+
+    const Storage = {
+      key: 'chargebnb.v1.stations',
+      save(list){ localStorage.setItem(this.key, JSON.stringify(list)); },
+      load(){ try{ return JSON.parse(localStorage.getItem(this.key)) || []; }catch{ return []; } }
+    }
+
+    /* ----------------------- Seed data (India) ----------------------- */
+    const seed = [
+      { id: crypto.randomUUID(), title: 'Sharma Residence — covered driveway', host:'Anita Sharma', address:'Gomti Nagar, Lucknow', city:'Lucknow', lat:26.853, lng:80.998, price:22, power:7, connectors:['Type 2'], notes:'Gate access 6am–11pm' },
+      { id: crypto.randomUUID(), title: 'CCS2 fast near HSR', host:'Rahul Varma', address:'HSR Layout, Bengaluru', city:'Bengaluru', lat:12.911, lng:77.644, price:28, power:15, connectors:['CCS2','Type 2'], notes:'Apartment basement; call guard' },
+      { id: crypto.randomUUID(), title: 'Type 2 at society parking', host:'Priya Singh', address:'Wakad, Pune', city:'Pune', lat:18.597, lng:73.768, price:20, power:7, connectors:['Type 2','3‑pin'], notes:'Visitor slot B12' },
+      { id: crypto.randomUUID(), title: 'CHAdeMO friendly host', host:'K. Nakamura', address:'Andheri West, Mumbai', city:'Mumbai', lat:19.132, lng:72.832, price:30, power:25, connectors:['CHAdeMO','CCS2'], notes:'Fast charger; do not block access road' }
+    ];
+
+    const stations = (()=>{
+      const existing = Storage.load();
+      if(existing.length) return existing;
+      Storage.save(seed);
+      return seed;
+    })();
+
+    /* ----------------------- Map ----------------------- */
+    const map = L.map('map', { zoomControl: false });
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+    // Darkish OSM tiles
+    const tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    // Start centered on India
+    map.setView([22.9734, 78.6569], 5);
+
+    const userMarker = L.marker([0,0], { draggable:false, opacity:0 });
+    userMarker.addTo(map);
+
+    function makeIcon(color){
+      const svg = encodeURIComponent(`<?xml version="1.0"?><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='${color}' d='M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z'/></svg>`);
+      return L.icon({ iconUrl:`data:image/svg+xml,${svg}`, iconSize:[34,34], iconAnchor:[17,32], popupAnchor:[0,-28] });
+    }
+
+    const markerIcon = makeIcon('#60a5fa');
+    const focusIcon = makeIcon('#34d399');
+
+    const markers = new Map();
+
+    function addStationMarker(s){
+      const m = L.marker([s.lat, s.lng], { draggable:true, icon: markerIcon });
+      m.addTo(map).bindPopup(`<strong>${s.title}</strong><br/>₹${s.price}/kWh • ${s.power}kW • ${s.connectors.join(', ')}<br/><small>${s.address}</small>`);
+      m.on('dragend', () => {
+        const { lat, lng } = m.getLatLng();
+        s.lat = +lat.toFixed(6); s.lng = +lng.toFixed(6);
+        Storage.save([...markers.values()].map(x=>x.data));
+        renderList();
+      });
+      m.data = s;
+      markers.set(s.id, m);
+      return m;
+    }
+
+    function loadMarkers(){
+      markers.forEach(m => map.removeLayer(m));
+      markers.clear();
+      stations.forEach(s => addStationMarker(s));
+    }
+
+    loadMarkers();
+
+    /* ----------------------- Filters & List ----------------------- */
+    const radiusInput = $('#radius');
+    const radiusVal = $('#radiusVal');
+    const connectorSel = $('#connector');
+    const maxPriceInput = $('#maxPrice');
+    const powerInput = $('#power');
+    const searchText = $('#searchText');
+    const countLabel = $('#countLabel');
+
+    radiusInput.addEventListener('input', ()=> radiusVal.textContent = radiusInput.value);
+
+    function getUserLatLng(){
+      const pos = userMarker.getLatLng();
+      return userMarker.options.opacity === 1 ? pos : null;
+    }
+
+    function withinFilters(s){
+      const conn = connectorSel.value;
+      if(conn !== 'any' && !s.connectors.includes(conn)) return false;
+      const maxP = parseFloat(maxPriceInput.value);
+      if(!Number.isNaN(maxP) && s.price > maxP) return false;
+      const minW = parseFloat(powerInput.value);
+      if(!Number.isNaN(minW) && s.power < minW) return false;
+      const q = searchText.value.trim().toLowerCase();
+      if(q && !(`${s.title} ${s.host} ${s.address} ${s.city}`.toLowerCase().includes(q))) return false;
+
+      const u = getUserLatLng();
+      if(u){
+        const d = haversine(u.lat, u.lng, s.lat, s.lng) / 1000; // km
+        return d <= clamp(parseInt(radiusInput.value||'10'), 1, 50);
+      }
+      return true; // no user location, show all matching
+    }
+
+    function renderList(){
+      const u = getUserLatLng();
+      let list = Storage.load();
+      // sort by distance if user located
+      if(u){
+        list = list.map(s => ({...s, _dist: haversine(u.lat,u.lng,s.lat,s.lng)}))
+                   .sort((a,b)=> a._dist - b._dist);
+      }
+      const filtered = list.filter(withinFilters);
+      countLabel.textContent = `${filtered.length} found`;
+      const html = filtered.map(s => {
+        const dist = u ? `${km(haversine(u.lat,u.lng,s.lat,s.lng))} km` : s.city;
+        const conns = s.connectors.map(c=>`<span class="tag">${c}</span>`).join(' ');
+        return `<article class="card" data-id="${s.id}">
+          <div class="avatar">⚡</div>
+          <div>
+            <div style="display:flex; justify-content:space-between; gap:6px; align-items:center">
+              <strong>${s.title}</strong>
+              <span class="price">₹${s.price}</span>
+            </div>
+            <div class="muted">${s.power}kW • ${s.host}</div>
+            <div class="muted">${s.address}</div>
+            <div style="margin-top:6px">${conns}</div>
+          </div>
+          <div class="muted" style="text-align:right">${dist}</div>
+        </article>`;
+      }).join('');
+      $('#list').innerHTML = html || `<div class="tooltip" style="padding:16px">No stations match filters.</div>`;
+
+      // click focuses map
+      $$('.card').forEach(card => {
+        card.addEventListener('click', ()=>{
+          const id = card.getAttribute('data-id');
+          const m = markers.get(id);
+          if(m){
+            // temporarily highlight
+            m.setIcon(focusIcon);
+            setTimeout(()=> m.setIcon(markerIcon), 1500);
+            map.setView(m.getLatLng(), 14, { animate:true });
+            m.openPopup();
+          }
+        });
+      });
+    }
+
+    renderList();
+
+    $('#btnApply').addEventListener('click', renderList);
+    $('#btnReset').addEventListener('click', ()=>{
+      connectorSel.value = 'any';
+      maxPriceInput.value = '';
+      powerInput.value = '';
+      searchText.value='';
+      radiusInput.value = 10; radiusVal.textContent = '10';
+      renderList();
+    });
+
+    /* ----------------------- Geolocation ----------------------- */
+    $('#btnLocate').addEventListener('click', ()=>{
+      if(!navigator.geolocation){ alert('Geolocation not supported in this browser.'); return; }
+      navigator.geolocation.getCurrentPosition(pos => {
+        const { latitude, longitude } = pos.coords;
+        userMarker.setLatLng([latitude, longitude]);
+        userMarker.setOpacity(1);
+        userMarker.bindPopup('You are here');
+        map.setView([latitude, longitude], 12);
+        renderList();
+      }, err => {
+        alert('Could not get location: ' + err.message);
+      });
+    });
+
+    /* ----------------------- Host (add listing) ----------------------- */
+    const hostModal = $('#hostModal');
+    $('#btnOpenHost').addEventListener('click', ()=> hostModal.showModal());
+    $('#closeModal').addEventListener('click', ()=> hostModal.close());
+    $('#cancelHost').addEventListener('click', ()=> hostModal.close());
+
+    // connector pill toggle
+    $('#connectorPills').addEventListener('click', (e)=>{
+      const pill = e.target.closest('.pill'); if(!pill) return;
+      pill.classList.toggle('active');
+      const vals = $$('#connectorPills .pill.active').map(p=>p.dataset.val);
+      $('#connectorsInput').value = vals.join(',');
+    });
+
+    async function geocode(address){
+      // Nominatim open geocoder (no key, rate-limited)
+      const url = new URL('https://nominatim.openstreetmap.org/search');
+      url.searchParams.set('format','json');
+      url.searchParams.set('addressdetails','1');
+      url.searchParams.set('q', address);
+      try{
+        const res = await fetch(url.toString(), { headers: { 'Accept-Language': 'en', 'User-Agent': 'ChargeBnB-demo' }});
+        const data = await res.json();
+        if(data && data[0]) return { lat: +data[0].lat, lng: +data[0].lon };
+      }catch(e){ console.warn('Geocode failed', e); }
+      return null;
+    }
+
+    $('#saveHost').addEventListener('click', async ()=>{
+      const form = $('#hostForm');
+      const fd = new FormData(form);
+      const connectors = (fd.get('connectors')||'').toString().split(',').filter(Boolean);
+      if(!connectors.length){ alert('Please choose at least one connector type.'); return; }
+      const price = +fd.get('price');
+      const power = +fd.get('power');
+      if(!(price>0 && power>0)){ alert('Enter valid price and power.'); return; }
+
+      let lat = parseFloat(fd.get('lat')); let lng = parseFloat(fd.get('lng'));
+      if(Number.isNaN(lat) || Number.isNaN(lng)){
+        const g = await geocode(fd.get('address') + ', ' + fd.get('city'));
+        if(!g){ alert('Could not locate address. Try adding latitude/longitude manually, or drag marker after saving.'); return; }
+        lat = g.lat; lng = g.lng;
+      }
+
+      const item = {
+        id: crypto.randomUUID(),
+        title: fd.get('title').toString(),
+        host: fd.get('host').toString(),
+        address: fd.get('address').toString(),
+        city: fd.get('city').toString(),
+        lat: +lat.toFixed(6),
+        lng: +lng.toFixed(6),
+        price, power,
+        connectors,
+        notes: (fd.get('notes')||'').toString()
+      };
+
+      const list = Storage.load();
+      list.push(item);
+      Storage.save(list);
+      addStationMarker(item);
+      hostModal.close();
+      form.reset();
+      $$('#connectorPills .pill').forEach(p=>p.classList.remove('active'));
+      $('#connectorsInput').value = '';
+
+      map.setView([item.lat, item.lng], 14);
+      renderList();
+      alert('Listing saved! It is stored in your browser (localStorage) for this demo.');
+    });
+
+    /* ----------------------- Keyboard niceties ----------------------- */
+    searchText.addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ e.preventDefault(); renderList(); } });
+  </script>
+</body>
+</html>
